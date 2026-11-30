@@ -1,0 +1,18 @@
+ROAR Simulation Racing | Fall 2026 | Monza v1.1
+
+Setup and run
+
+1. Set up Python 3.8, the ROAR_PY interface and CARLA implementation, and
+   the CARLA 0.9.12 Python API using Berkeley's installation guide.
+   https://roar.gitbook.io/roar-competition-documentation/installation
+
+2. Start the official Windows Monza v1.1 executable on the same computer.
+   https://roar.berkeley.edu/monza-map/
+
+3. From the repository root, run these commands in the ROAR environment.
+
+   cd competition_code
+   python competition_runner.py
+
+The 220 km/h aero braking model starts by default and loads the bundled
+throttle calibration automatically. Keep the competition_code directory intact.

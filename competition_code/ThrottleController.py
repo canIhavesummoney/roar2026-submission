@@ -5,6 +5,8 @@ import math
 from collections import deque
 from typing import List, Tuple
 from SpeedData import SpeedData
+from aerodynamic_model import AerodynamicBrakingModel, KMH_PER_MPS
+from hold_throttle import HoldThrottle
 import roar_py_interface
 
 
@@ -81,6 +83,11 @@ class ThrottleController:
         self.mid_index = 1
         self.far_index = 2
         self.tick_counter = 0
+        throttle_mode = os.environ.get("ROAR_THROTTLE_MODE", "aero")
+        self.hold_throttle = HoldThrottle.for_race(throttle_mode)
+        self.aerodynamic_braking = AerodynamicBrakingModel.for_race(throttle_mode)
+        self.hold_throttle_ticks = 0
+        self.previous_recommended_speed = None
         self.previous_speed = 1.0
         self.brake_ticks = 0
         self.prev_brake = deque([0]*20, maxlen=20)
@@ -95,7 +102,7 @@ class ThrottleController:
     #     print("done")
 
     def run(
-        self, waypoints, current_location, current_speed, current_section, additional_waypoints
+        self, waypoints, current_location, current_speed, current_section, additional_waypoints,
     ) -> Tuple[float, float, int]:
         self.tick_counter += 1
         self.current_location_idx = new_location_index(
@@ -245,6 +252,8 @@ class ThrottleController:
         #             + " ts= " + str(round(speed_data.target_speed_at_distance, 2))
         #             + " maxs= " + str(round(speed_data.recommended_speed_now, 2)) + " pcnt= " + str(round(percent_of_max, 2)))
 
+        previous_target = self.previous_recommended_speed
+        self.previous_recommended_speed = speed_data.recommended_speed_now
         percent_of_max = speed_data.current_speed / speed_data.recommended_speed_now
         avg_speed_change_per_tick = SPEED_CHG  # Speed decrease in kph per tick
         percent_change_per_tick = 0.075  # speed drop for one time-tick of braking
@@ -314,10 +323,14 @@ class ThrottleController:
                     self.brake_ticks = 0  # done slowing down. clear brake_ticks
                     return 1, 0
 
-                # TODO: Try to get rid of coasting. Unnecessary idle time that could be spent speeding up or slowing down
-                throttle_to_maintain = self.get_throttle_to_maintain_speed(
-                    speed_data.current_speed
-                )
+                if self.hold_throttle is not None and self.brake_ticks == 0 and self.prev_brake[0] > 0:
+                    measured_throttle = self.hold_throttle.light_brake_handoff(
+                        speed_data.current_speed, speed_data.recommended_speed_now,
+                        previous_target, speed_change,
+                    )
+                    if measured_throttle is not None:
+                        self.hold_throttle_ticks += 1
+                        return measured_throttle, 0
 
                 if percent_of_max > 1.02 or percent_speed_change > (
                     -true_percent_change_per_tick / 2
@@ -353,6 +366,14 @@ class ThrottleController:
                     + str(percent_of_max)
                 )
                 return 1, 0
+            if self.hold_throttle is not None:
+                measured_throttle = self.hold_throttle.command(
+                    speed_data.current_speed, speed_data.recommended_speed_now,
+                    previous_target, speed_change,
+                )
+                if measured_throttle is not None:
+                    self.hold_throttle_ticks += 1
+                    return measured_throttle, 0
             throttle_to_maintain = self.get_throttle_to_maintain_speed(
                 speed_data.current_speed
             )
@@ -429,6 +450,14 @@ class ThrottleController:
         # so it can be tuned against a live server; default 825 is unchanged.
         d = (1 / 675) * (target_speed**2) + distance
         max_speed = math.sqrt(BRAKE_K * d)
+        if self.aerodynamic_braking is not None:
+            # Keep the original near-corner speed limit. Adjust only the
+            # speed that can be shed on the way there.
+            end_speed = target_speed * math.sqrt(BRAKE_K / 675)
+            effective_brake = BRAKE_K / (2 * KMH_PER_MPS**2)
+            max_speed = self.aerodynamic_braking.approach_speed(
+                distance, end_speed, effective_brake
+            )
         return SpeedData(distance, current_speed, target_speed, max_speed, name, r)
 
     def get_next_interesting_waypoints(self, current_location, more_waypoints):

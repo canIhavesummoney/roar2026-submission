@@ -242,11 +242,16 @@ def printRaceSummary():
         part = total - sum(s.lap_times)
         print(f"RACE    lap {len(s.lap_times)+1}: {part:7.2f} s (final lap)")
     print("RACE    reference 321.70 s  |  this code as given 321.25 s")
+    if s.throttle_controller.hold_throttle is not None:
+        print(f"RACE    drag compensation evaluated on {s.throttle_controller.hold_throttle_ticks} ticks")
     print("RACE  " + "=" * 58)
 
 
 @atexit.register
 def saveDebugData():
+    if not useDebug:
+        return
+
     print("Saving...")
     fname = "\\debugData\\line.txt"
     # A fresh checkout has no debugData/, and this runs at exit - so without
@@ -274,14 +279,13 @@ def saveDebugData():
             outfile.write(f"{line}\n")
     print(f"Saved. {fname}")
 
-    if useDebug:
-        print("Saving debug data")
-        jsonData = json.dumps(debugData, indent=4)
-        with open(
-            f"{os.path.dirname(__file__)}\\debugData\\debugData.json", "w+"
-        ) as outfile:
-            outfile.write(jsonData)
-        print("Debug Data Saved")
+    print("Saving debug data")
+    jsonData = json.dumps(debugData, indent=4)
+    with open(
+        f"{os.path.dirname(__file__)}\\debugData\\debugData.json", "w+"
+    ) as outfile:
+        outfile.write(jsonData)
+    print("Debug Data Saved")
 
 
 class RoarCompetitionSolution:
